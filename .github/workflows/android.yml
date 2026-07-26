@@ -1,0 +1,56 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:        # lets you re-run manually from the Actions tab
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # The wrapper jar is binary and not committed; generate it once.
+      - name: Ensure Gradle wrapper
+        run: gradle wrapper --gradle-version 8.9
+
+      # Build the APK FIRST. As soon as the code compiles you get a downloadable
+      # artifact, even if a later test or lint check fails.
+      - name: Assemble debug APK
+        run: ./gradlew assembleDevDebug
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mecrc-dev-debug-apk
+          path: app/build/outputs/apk/dev/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Unit tests (ISO 6346 oracle, golden payload, wire compatibility, retention)
+        run: ./gradlew testDevDebugUnitTest
+
+      # Lint reports quality warnings; it must never block shipping a debug APK.
+      - name: Android Lint
+        continue-on-error: true
+        run: ./gradlew lintDevDebug
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/
+          if-no-files-found: ignore
